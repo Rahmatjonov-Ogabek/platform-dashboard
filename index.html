@@ -1,0 +1,854 @@
+
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MiniSOC — SIEM-lite & IDS Monitoring Platform</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0a0e1a;--surface:#111827;--surface2:#1a2235;
+  --border:#1e2d45;--accent:#00d4ff;--accent2:#ff6b35;
+  --warn:#ffb020;--danger:#ff4444;--success:#00e676;
+  --muted:#4a5568;--text:#e2e8f0;--text2:#94a3b8;
+}
+*{box-sizing:border-box;margin:0;padding:0;}
+html,body{background:var(--bg);color:var(--text);font-family:'Syne',sans-serif;min-height:100vh;}
+.mono{font-family:'JetBrains Mono',monospace;}
+
+/* ── SIDEBAR ── */
+#sidebar{
+  width:220px;height:100vh;background:var(--surface);
+  border-right:1px solid var(--border);
+  position:fixed;left:0;top:0;z-index:200;
+  display:flex;flex-direction:column;
+  transition:transform .25s ease;
+}
+#main{margin-left:220px;min-height:100vh;transition:margin .25s ease;}
+
+/* ── HAMBURGER ── */
+#ham{display:none;position:fixed;top:12px;left:12px;z-index:300;
+  background:var(--surface);border:1px solid var(--border);
+  border-radius:6px;padding:8px 10px;cursor:pointer;}
+#ham span{display:block;width:18px;height:2px;background:var(--text);margin:3px 0;transition:.2s;}
+#overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:190;}
+
+/* ── NAV ── */
+.nav-item{display:flex;align-items:center;gap:10px;padding:10px 20px;
+  cursor:pointer;font-size:13px;color:var(--text2);
+  border-left:3px solid transparent;transition:all .15s;}
+.nav-item:hover{background:var(--surface2);color:var(--text);border-left-color:var(--border);}
+.nav-item.active{background:rgba(0,212,255,.08);color:var(--accent);border-left-color:var(--accent);}
+
+/* ── CARDS ── */
+.card{background:var(--surface);border:1px solid var(--border);border-radius:8px;}
+.stat-card{background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:16px;}
+
+/* ── BADGES ── */
+.badge{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;
+  border-radius:99px;font-size:11px;font-family:'JetBrains Mono',monospace;font-weight:500;}
+.badge-danger{background:rgba(255,68,68,.15);color:#ff6b6b;}
+.badge-warn{background:rgba(255,176,32,.15);color:var(--warn);}
+.badge-success{background:rgba(0,230,118,.15);color:var(--success);}
+.badge-info{background:rgba(0,212,255,.15);color:var(--accent);}
+.badge-muted{background:rgba(74,85,104,.3);color:var(--text2);}
+
+/* ── SEV DOTS ── */
+.sev-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;}
+.sev-critical{background:var(--danger);box-shadow:0 0 6px var(--danger);}
+.sev-high{background:var(--accent2);}
+.sev-medium{background:var(--warn);}
+.sev-low{background:var(--success);}
+.sev-info{background:var(--accent);}
+
+/* ── LOG LINE ── */
+.log-line{display:flex;gap:10px;align-items:flex-start;padding:5px 12px;
+  border-bottom:1px solid rgba(30,45,69,.5);
+  font-family:'JetBrains Mono',monospace;font-size:11px;
+  cursor:pointer;transition:background .1s;flex-wrap:wrap;}
+.log-line:hover{background:rgba(255,255,255,.03);}
+
+/* ── PULSE ── */
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+.live-dot{width:8px;height:8px;border-radius:50%;background:var(--success);animation:pulse 1.5s infinite;}
+
+/* ── TABS ── */
+.tab-btn{padding:7px 14px;font-size:12px;cursor:pointer;
+  border-bottom:2px solid transparent;color:var(--text2);
+  background:transparent;border-top:none;border-left:none;border-right:none;
+  font-family:'Syne',sans-serif;transition:all .15s;white-space:nowrap;}
+.tab-btn.active{color:var(--accent);border-bottom-color:var(--accent);}
+.tab-btn:hover:not(.active){color:var(--text);}
+
+/* ── TABLE ── */
+table{width:100%;border-collapse:collapse;}
+th{font-size:11px;color:var(--text2);padding:10px 10px;text-align:left;
+  border-bottom:1px solid var(--border);font-weight:500;
+  text-transform:uppercase;letter-spacing:.05em;white-space:nowrap;}
+td{font-size:12px;padding:9px 10px;border-bottom:1px solid rgba(30,45,69,.4);vertical-align:middle;}
+tr:hover td{background:rgba(255,255,255,.02);}
+
+/* ── SCROLLBAR ── */
+::-webkit-scrollbar{width:4px;height:4px;}
+::-webkit-scrollbar-track{background:transparent;}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px;}
+
+/* ── PAGES ── */
+.page{display:none;}
+.page.active{display:block;}
+
+/* ── RULE ROW ── */
+.rule-row{display:flex;align-items:center;justify-content:space-between;
+  padding:12px 16px;border-bottom:1px solid var(--border);gap:12px;}
+.rule-row:last-child{border-bottom:none;}
+
+/* ── TOGGLE ── */
+.toggle-wrap{position:relative;width:36px;height:20px;cursor:pointer;flex-shrink:0;}
+.toggle-wrap input{opacity:0;width:0;height:0;}
+.toggle-track{position:absolute;inset:0;background:var(--muted);border-radius:20px;transition:.3s;}
+.toggle-wrap input:checked+.toggle-track{background:var(--accent);}
+.toggle-track::after{content:'';position:absolute;width:14px;height:14px;border-radius:50%;
+  background:white;top:3px;left:3px;transition:.3s;}
+.toggle-wrap input:checked+.toggle-track::after{left:19px;}
+
+/* ── GLOW ── */
+.critical-glow{box-shadow:0 0 0 1px rgba(255,68,68,.3),0 0 12px rgba(255,68,68,.1);}
+
+/* ── MODAL ── */
+#alert-modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.75);
+  z-index:1000;align-items:center;justify-content:center;padding:16px;}
+
+/* ── TOPBAR ── */
+#topbar{background:var(--surface);border-bottom:1px solid var(--border);
+  padding:10px 20px;display:flex;align-items:center;justify-content:space-between;
+  position:sticky;top:0;z-index:100;}
+
+/* ── INPUT / SELECT ── */
+.ctrl{background:var(--surface2);border:1px solid var(--border);border-radius:6px;
+  padding:7px 12px;font-size:12px;color:var(--text);
+  font-family:'JetBrains Mono',monospace;outline:none;width:100%;}
+.ctrl:focus{border-color:var(--accent);}
+
+/* ══════════════════════════════
+   RESPONSIVE BREAKPOINTS
+══════════════════════════════ */
+
+/* Tablet ≤ 900px */
+@media(max-width:900px){
+  #sidebar{transform:translateX(-100%);}
+  #sidebar.open{transform:translateX(0);}
+  #main{margin-left:0;}
+  #ham{display:block;}
+  #overlay.show{display:block;}
+  .hide-tablet{display:none!important;}
+}
+
+/* Mobile ≤ 600px */
+@media(max-width:600px){
+  #topbar{padding:8px 14px;}
+  .page-pad{padding:12px!important;}
+  .stat-grid{grid-template-columns:repeat(2,1fr)!important;}
+  .chart-grid{grid-template-columns:1fr!important;}
+  .bottom-grid{grid-template-columns:1fr!important;}
+  .net-grid{grid-template-columns:1fr!important;}
+  .report-grid{grid-template-columns:1fr!important;}
+  .settings-grid{grid-template-columns:1fr!important;}
+  .alert-filter{flex-wrap:wrap;gap:4px!important;}
+  .tab-btn{padding:5px 10px;font-size:11px;}
+  .log-filters{flex-direction:column!important;}
+  th.hide-sm,td.hide-sm{display:none!important;}
+  .modal-inner{width:100%!important;max-width:100%!important;}
+}
+
+/* Very small ≤ 380px */
+@media(max-width:380px){
+  .stat-grid{grid-template-columns:1fr 1fr!important;}
+  .stat-card .stat-num{font-size:20px!important;}
+}
+</style>
+</head>
+<body>
+
+<!-- HAMBURGER -->
+<button id="ham" onclick="toggleSidebar()" aria-label="Menu">
+  <span></span><span></span><span></span>
+</button>
+<div id="overlay" onclick="closeSidebar()"></div>
+
+<!-- SIDEBAR -->
+<aside id="sidebar">
+  <div style="padding:18px 20px 14px;border-bottom:1px solid var(--border);flex-shrink:0;">
+    <div style="display:flex;align-items:center;gap:10px;">
+      <div style="width:32px;height:32px;background:linear-gradient(135deg,#00d4ff,#0080ff);border-radius:8px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+      </div>
+      <div>
+        <div style="font-size:15px;font-weight:800;letter-spacing:.02em;">MiniSOC</div>
+        <div style="font-size:10px;color:var(--text2);font-family:'JetBrains Mono',monospace;">v2.1 · SIEM-lite</div>
+      </div>
+    </div>
+  </div>
+
+  <nav style="padding:10px 0;flex:1;overflow-y:auto;">
+    <div style="padding:4px 20px 6px;font-size:9px;color:var(--muted);letter-spacing:.1em;text-transform:uppercase;">Asosiy</div>
+    <div class="nav-item active" onclick="showPage('dashboard')">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>Dashboard
+    </div>
+    <div class="nav-item" onclick="showPage('alerts')">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+      Alertlar
+      <span id="alert-badge" class="badge badge-danger" style="margin-left:auto;font-size:10px;">3</span>
+    </div>
+    <div class="nav-item" onclick="showPage('logs')">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+      Log Tahlil
+    </div>
+    <div class="nav-item" onclick="showPage('network')">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M3 12h3m12 0h3M12 3v3m0 12v3"/><path d="M5.6 5.6l2.1 2.1m8.6 8.6l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>
+      Tarmoq Xaritasi
+    </div>
+    <div class="nav-item" onclick="showPage('rules')">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+      Korrelyatsiya
+    </div>
+    <div style="padding:10px 20px 6px;font-size:9px;color:var(--muted);letter-spacing:.1em;text-transform:uppercase;margin-top:6px;">Hisobotlar</div>
+    <div class="nav-item" onclick="showPage('reports')">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+      Tahlil & Hisobot
+    </div>
+    <div class="nav-item" onclick="showPage('settings')">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      Sozlamalar
+    </div>
+  </nav>
+
+  <div style="padding:14px 20px;border-top:1px solid var(--border);flex-shrink:0;">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
+      <div class="live-dot"></div>
+      <span style="font-size:11px;color:var(--success);font-family:'JetBrains Mono',monospace;">LIVE monitoring</span>
+    </div>
+    <div style="font-size:10px;color:var(--muted);font-family:'JetBrains Mono',monospace;" id="uptime-text">Uptime: 0d 0h 0m</div>
+  </div>
+</aside>
+
+<!-- MAIN -->
+<div id="main">
+
+  <!-- TOPBAR -->
+  <div id="topbar">
+    <div style="display:flex;align-items:center;gap:12px;">
+      <div style="width:32px;"></div><!-- hamburger spacer on mobile -->
+      <h1 id="page-title" style="font-size:15px;font-weight:700;">Dashboard</h1>
+      <span style="display:flex;align-items:center;gap:5px;font-size:11px;color:var(--success);font-family:'JetBrains Mono',monospace;">
+        <div class="live-dot" style="width:6px;height:6px;"></div>
+        <span class="hide-tablet">Real-vaqt</span>
+      </span>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;">
+      <div style="position:relative;" class="hide-tablet">
+        <input type="text" placeholder="IP, event, rule..." class="ctrl" style="width:200px;padding-left:30px;">
+        <svg style="position:absolute;left:9px;top:50%;transform:translateY(-50%);opacity:.4;" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      </div>
+      <div style="font-size:11px;color:var(--text2);font-family:'JetBrains Mono',monospace;" id="current-time">--:--:--</div>
+    </div>
+  </div>
+
+  <!-- ═══════════ DASHBOARD ═══════════ -->
+  <div id="page-dashboard" class="page active page-pad" style="padding:20px;">
+
+    <!-- Stat Cards -->
+    <div class="stat-grid" style="display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:20px;">
+      <div class="stat-card">
+        <div style="font-size:10px;color:var(--text2);margin-bottom:5px;text-transform:uppercase;letter-spacing:.07em;">Eventlar</div>
+        <div class="stat-num" style="font-size:24px;font-weight:800;" id="total-events">0</div>
+        <div style="font-size:10px;color:var(--success);margin-top:3px;">▲ +12% bugun</div>
+      </div>
+      <div class="stat-card critical-glow">
+        <div style="font-size:10px;color:var(--text2);margin-bottom:5px;text-transform:uppercase;letter-spacing:.07em;">Kritik</div>
+        <div class="stat-num" style="font-size:24px;font-weight:800;color:var(--danger);" id="crit-alerts">0</div>
+        <div style="font-size:10px;color:var(--danger);margin-top:3px;">● 3 yangi</div>
+      </div>
+      <div class="stat-card">
+        <div style="font-size:10px;color:var(--text2);margin-bottom:5px;text-transform:uppercase;letter-spacing:.07em;">Bloklangan</div>
+        <div class="stat-num" style="font-size:24px;font-weight:800;color:var(--accent2);" id="blocked-ip">0</div>
+        <div style="font-size:10px;color:var(--text2);margin-top:3px;">Oxirgi 24h</div>
+      </div>
+      <div class="stat-card">
+        <div style="font-size:10px;color:var(--text2);margin-bottom:5px;text-transform:uppercase;letter-spacing:.07em;">Anomaliya</div>
+        <div class="stat-num" style="font-size:24px;font-weight:800;color:var(--warn);" id="anomaly-count">0</div>
+        <div style="font-size:10px;color:var(--warn);margin-top:3px;">ML aniqlagan</div>
+      </div>
+      <div class="stat-card">
+        <div style="font-size:10px;color:var(--text2);margin-bottom:5px;text-transform:uppercase;letter-spacing:.07em;">Hostlar</div>
+        <div class="stat-num" style="font-size:24px;font-weight:800;color:var(--success);" id="active-hosts">0</div>
+        <div style="font-size:10px;color:var(--text2);margin-top:3px;">/ 48 jami</div>
+      </div>
+    </div>
+
+    <!-- Charts -->
+    <div class="chart-grid" style="display:grid;grid-template-columns:2fr 1fr;gap:14px;margin-bottom:20px;">
+      <div class="card" style="padding:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
+          <div style="font-size:13px;font-weight:700;">Event oqimi (24 soat)</div>
+          <div style="display:flex;gap:10px;font-size:11px;color:var(--text2);">
+            <span style="display:flex;align-items:center;gap:4px;"><span style="width:8px;height:8px;background:#00d4ff;border-radius:2px;display:inline-block;"></span>Normal</span>
+            <span style="display:flex;align-items:center;gap:4px;"><span style="width:8px;height:8px;background:#ff4444;border-radius:2px;display:inline-block;"></span>Anomal</span>
+          </div>
+        </div>
+        <div style="position:relative;height:160px;">
+          <canvas id="timeline-chart" role="img" aria-label="24 soatlik event timeline">Event data.</canvas>
+        </div>
+      </div>
+      <div class="card" style="padding:14px;">
+        <div style="font-size:13px;font-weight:700;margin-bottom:10px;">Severity</div>
+        <div style="position:relative;height:120px;">
+          <canvas id="severity-chart" role="img" aria-label="Severity donut">Severity data.</canvas>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:5px;margin-top:10px;">
+          <div style="display:flex;justify-content:space-between;font-size:11px;font-family:'JetBrains Mono',monospace;"><span style="color:var(--danger);">● Critical</span><span>47</span></div>
+          <div style="display:flex;justify-content:space-between;font-size:11px;font-family:'JetBrains Mono',monospace;"><span style="color:var(--accent2);">● High</span><span>183</span></div>
+          <div style="display:flex;justify-content:space-between;font-size:11px;font-family:'JetBrains Mono',monospace;"><span style="color:var(--warn);">● Medium</span><span>412</span></div>
+          <div style="display:flex;justify-content:space-between;font-size:11px;font-family:'JetBrains Mono',monospace;"><span style="color:var(--success);">● Low</span><span>1204</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live logs + Top attackers -->
+    <div class="bottom-grid" style="display:grid;grid-template-columns:3fr 2fr;gap:14px;">
+      <div class="card" style="overflow:hidden;">
+        <div style="padding:11px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;">
+          <div style="font-size:13px;font-weight:700;display:flex;align-items:center;gap:7px;"><div class="live-dot"></div>Live Log Feed</div>
+          <button class="tab-btn" onclick="showPage('logs')" style="font-size:11px;padding:3px 10px;border:1px solid var(--border);border-radius:4px;">Barchasi →</button>
+        </div>
+        <div id="live-log-container" style="height:240px;overflow-y:auto;"></div>
+      </div>
+      <div class="card" style="padding:14px;">
+        <div style="font-size:13px;font-weight:700;margin-bottom:12px;">Top Hujumchi IPlar</div>
+        <div id="top-attackers" style="display:flex;flex-direction:column;gap:9px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════ ALERTS ═══════════ -->
+  <div id="page-alerts" class="page page-pad" style="padding:20px;">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:10px;">
+      <div style="font-size:13px;color:var(--text2);">Barcha alertlar · Filtr:</div>
+      <div class="alert-filter" style="display:flex;gap:6px;">
+        <button onclick="filterAlerts('all')" id="filter-all" class="tab-btn active">Barchasi</button>
+        <button onclick="filterAlerts('critical')" id="filter-critical" class="tab-btn">Kritik</button>
+        <button onclick="filterAlerts('high')" id="filter-high" class="tab-btn">Yuqori</button>
+        <button onclick="filterAlerts('medium')" id="filter-medium" class="tab-btn">O'rta</button>
+      </div>
+    </div>
+    <div class="card" style="overflow:auto;">
+      <table>
+        <thead>
+          <tr>
+            <th>Sev.</th>
+            <th>Vaqt</th>
+            <th>Qoida / Event</th>
+            <th class="hide-sm">Manba IP</th>
+            <th class="hide-sm">Maqsad</th>
+            <th>Status</th>
+            <th>Harakat</th>
+          </tr>
+        </thead>
+        <tbody id="alerts-table-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ═══════════ LOGS ═══════════ -->
+  <div id="page-logs" class="page page-pad" style="padding:20px;">
+    <div class="log-filters" style="display:flex;gap:10px;margin-bottom:14px;align-items:center;">
+      <input id="log-search" type="text" placeholder="Log qidirish: IP, port, event..." oninput="filterLogs()" class="ctrl" style="flex:1;">
+      <select id="log-source" onchange="filterLogs()" class="ctrl" style="flex:0 0 auto;width:auto;">
+        <option value="all">Barcha manbalar</option>
+        <option value="firewall">Firewall</option>
+        <option value="ids">IDS/Snort</option>
+        <option value="syslog">Syslog</option>
+        <option value="auth">Auth log</option>
+        <option value="apache">Apache/Nginx</option>
+      </select>
+      <select id="log-level" onchange="filterLogs()" class="ctrl" style="flex:0 0 auto;width:auto;">
+        <option value="all">Barcha darajalar</option>
+        <option value="CRIT">CRITICAL</option>
+        <option value="ERR">ERROR</option>
+        <option value="WARN">WARNING</option>
+        <option value="INFO">INFO</option>
+      </select>
+    </div>
+    <div class="card" style="overflow:hidden;">
+      <div style="padding:9px 14px;border-bottom:1px solid var(--border);display:flex;gap:14px;font-size:10px;color:var(--text2);font-family:'JetBrains Mono',monospace;">
+        <span>TIMESTAMP</span><span style="margin-left:50px;">SEV</span><span style="margin-left:24px;">MANBA</span><span style="margin-left:60px;">EVENT</span>
+      </div>
+      <div id="log-table" style="height:calc(100vh - 280px);overflow-y:auto;"></div>
+    </div>
+    <div style="padding:8px 0;font-size:11px;color:var(--text2);font-family:'JetBrains Mono',monospace;" id="log-count-text">Yuklanmoqda...</div>
+  </div>
+
+  <!-- ═══════════ NETWORK MAP ═══════════ -->
+  <div id="page-network" class="page page-pad" style="padding:20px;">
+    <div class="net-grid" style="display:grid;grid-template-columns:3fr 1fr;gap:14px;">
+      <div class="card" style="padding:14px;">
+        <div style="font-size:13px;font-weight:700;margin-bottom:12px;">Tarmoq Topologiyasi & Anomaliya Haritasi</div>
+        <div id="net-map" style="position:relative;height:380px;background:rgba(0,0,0,.2);border-radius:6px;overflow:hidden;">
+          <canvas id="net-canvas" style="position:absolute;top:0;left:0;width:100%;height:100%;"></canvas>
+        </div>
+        <div style="margin-top:10px;display:flex;gap:14px;font-size:11px;font-family:'JetBrains Mono',monospace;flex-wrap:wrap;">
+          <span style="display:flex;align-items:center;gap:5px;"><span style="width:10px;height:10px;border-radius:50%;background:#00d4ff;"></span>Server</span>
+          <span style="display:flex;align-items:center;gap:5px;"><span style="width:10px;height:10px;border-radius:50%;background:#00e676;"></span>Workstation</span>
+          <span style="display:flex;align-items:center;gap:5px;"><span style="width:10px;height:10px;border-radius:50%;background:#ffb020;"></span>Firewall</span>
+          <span style="display:flex;align-items:center;gap:5px;"><span style="width:10px;height:10px;border-radius:50%;background:#ff4444;"></span>Hujum manbai</span>
+        </div>
+      </div>
+      <div class="card" style="padding:14px;">
+        <div style="font-size:13px;font-weight:700;margin-bottom:12px;">Faol ulanishlar</div>
+        <div id="net-connections" style="display:flex;flex-direction:column;gap:7px;max-height:360px;overflow-y:auto;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════ RULES ═══════════ -->
+  <div id="page-rules" class="page page-pad" style="padding:20px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:10px;">
+      <div>
+        <div style="font-size:14px;font-weight:700;">Korrelyatsiya Qoidalari</div>
+        <div style="font-size:12px;color:var(--text2);margin-top:2px;">Snort/Zeek uslubida IoC aniqlash</div>
+      </div>
+      <button onclick="addRule()" style="background:var(--accent);color:#000;border:none;border-radius:6px;padding:8px 16px;font-size:12px;font-weight:700;cursor:pointer;font-family:'Syne',sans-serif;white-space:nowrap;">+ Qoida qo'shish</button>
+    </div>
+    <div class="card" style="overflow:hidden;"><div id="rules-list"></div></div>
+  </div>
+
+  <!-- ═══════════ REPORTS ═══════════ -->
+  <div id="page-reports" class="page page-pad" style="padding:20px;">
+    <div class="report-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:20px;">
+      <div class="card" style="padding:14px;">
+        <div style="font-size:13px;font-weight:700;margin-bottom:12px;">7 kunlik event tendensiyasi</div>
+        <div style="position:relative;height:200px;"><canvas id="weekly-chart" role="img" aria-label="7 kunlik event">Weekly data.</canvas></div>
+      </div>
+      <div class="card" style="padding:14px;">
+        <div style="font-size:13px;font-weight:700;margin-bottom:12px;">Attack kategoriyalari</div>
+        <div style="position:relative;height:200px;"><canvas id="attack-chart" role="img" aria-label="Attack kategoriyalari">Attack data.</canvas></div>
+      </div>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;">
+      <div class="stat-card" style="text-align:center;"><div style="font-size:10px;color:var(--text2);margin-bottom:6px;text-transform:uppercase;">Bloklangan</div><div style="font-size:26px;font-weight:800;color:var(--danger);">1,247</div><div style="font-size:10px;color:var(--text2);">hujum urinishlari</div></div>
+      <div class="stat-card" style="text-align:center;"><div style="font-size:10px;color:var(--text2);margin-bottom:6px;text-transform:uppercase;">MTTD</div><div style="font-size:26px;font-weight:800;color:var(--warn);">4.2m</div><div style="font-size:10px;color:var(--text2);">aniqlash vaqti</div></div>
+      <div class="stat-card" style="text-align:center;"><div style="font-size:10px;color:var(--text2);margin-bottom:6px;text-transform:uppercase;">False Positive</div><div style="font-size:26px;font-weight:800;color:var(--accent);">3.1%</div><div style="font-size:10px;color:var(--text2);">noto'g'ri alert</div></div>
+      <div class="stat-card" style="text-align:center;"><div style="font-size:10px;color:var(--text2);margin-bottom:6px;text-transform:uppercase;">Ruxsatsiz kirish</div><div style="font-size:26px;font-weight:800;color:var(--success);">0</div><div style="font-size:10px;color:var(--text2);">bu hafta</div></div>
+    </div>
+  </div>
+
+  <!-- ═══════════ SETTINGS ═══════════ -->
+  <div id="page-settings" class="page page-pad" style="padding:20px;max-width:720px;">
+    <div class="card" style="padding:18px;margin-bottom:14px;">
+      <div style="font-size:14px;font-weight:700;margin-bottom:14px;">Log Manbalar</div>
+      <div style="display:flex;flex-direction:column;gap:13px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;"><div><div style="font-size:13px;font-weight:600;">Firewall (pfSense)</div><div style="font-size:11px;color:var(--text2);font-family:'JetBrains Mono',monospace;">Syslog UDP :514 · 192.168.1.1</div></div><label class="toggle-wrap"><input type="checkbox" checked><div class="toggle-track"></div></label></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;"><div><div style="font-size:13px;font-weight:600;">IDS/Snort</div><div style="font-size:11px;color:var(--text2);font-family:'JetBrains Mono',monospace;">Unix socket · /var/log/snort</div></div><label class="toggle-wrap"><input type="checkbox" checked><div class="toggle-track"></div></label></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;"><div><div style="font-size:13px;font-weight:600;">Linux Syslog</div><div style="font-size:11px;color:var(--text2);font-family:'JetBrains Mono',monospace;">Rsyslog · 192.168.1.0/24</div></div><label class="toggle-wrap"><input type="checkbox" checked><div class="toggle-track"></div></label></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;"><div><div style="font-size:13px;font-weight:600;">Web Server (Apache/Nginx)</div><div style="font-size:11px;color:var(--text2);font-family:'JetBrains Mono',monospace;">Filebeat agent · /var/log/nginx</div></div><label class="toggle-wrap"><input type="checkbox"><div class="toggle-track"></div></label></div>
+      </div>
+    </div>
+    <div class="card" style="padding:18px;margin-bottom:14px;">
+      <div style="font-size:14px;font-weight:700;margin-bottom:14px;">Alert Sozlamalari</div>
+      <div style="display:flex;flex-direction:column;gap:11px;font-size:13px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;"><span>Email xabarnomalar</span><label class="toggle-wrap"><input type="checkbox" checked><div class="toggle-track"></div></label></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;"><span>Telegram bot xabarnomalar</span><label class="toggle-wrap"><input type="checkbox" checked><div class="toggle-track"></div></label></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;"><span>Brute force: 5 urinishdan so'ng bloklash</span><label class="toggle-wrap"><input type="checkbox" checked><div class="toggle-track"></div></label></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;"><span>Port scan aniqlash</span><label class="toggle-wrap"><input type="checkbox" checked><div class="toggle-track"></div></label></div>
+      </div>
+    </div>
+    <div class="card" style="padding:18px;">
+      <div style="font-size:14px;font-weight:700;margin-bottom:14px;">Ma'lumotlar Bazasi</div>
+      <div class="settings-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:12px;">
+        <div style="background:var(--surface2);padding:11px;border-radius:6px;border:1px solid var(--border);">
+          <div style="color:var(--text2);margin-bottom:6px;">Log saqlash muddati</div>
+          <select class="ctrl"><option>30 kun</option><option>60 kun</option><option>90 kun</option><option>180 kun</option></select>
+        </div>
+        <div style="background:var(--surface2);padding:11px;border-radius:6px;border:1px solid var(--border);">
+          <div style="color:var(--text2);margin-bottom:6px;">DB: Elasticsearch</div>
+          <div style="font-family:'JetBrains Mono',monospace;color:var(--success);font-size:11px;">● localhost:9200 · OK</div>
+          <div style="font-family:'JetBrains Mono',monospace;color:var(--text2);font-size:10px;margin-top:3px;">Disk: 24.7 GB / 500 GB</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div><!-- /main -->
+
+<!-- MODAL -->
+<div id="alert-modal">
+  <div class="card modal-inner" style="width:100%;max-width:540px;overflow:hidden;">
+    <div style="padding:14px 18px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;">
+      <div style="font-size:14px;font-weight:700;" id="modal-title">Alert Detali</div>
+      <button onclick="closeModal()" style="background:none;border:none;color:var(--text2);cursor:pointer;font-size:20px;line-height:1;">✕</button>
+    </div>
+    <div style="padding:18px;max-height:80vh;overflow-y:auto;" id="modal-body"></div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════
+     JAVASCRIPT
+════════════════════════════════════════ -->
+<script>
+/* ── helpers ── */
+const randInt=(a,b)=>Math.floor(Math.random()*(b-a+1))+a;
+const randEl=arr=>arr[randInt(0,arr.length-1)];
+const tsStr=()=>new Date().toISOString().replace('T',' ').slice(0,19);
+
+/* ── constants ── */
+const EVENT_TYPES=[
+  {t:'[IDS] Port scan aniqlandi',sev:'CRIT',src:'ids'},
+  {t:'[AUTH] SSH brute force urinishi',sev:'CRIT',src:'auth'},
+  {t:'[FW] Bloklangan IP ulanish urinishi',sev:'ERR',src:'firewall'},
+  {t:'[IDS] SQL injection pattern',sev:'CRIT',src:'ids'},
+  {t:'[AUTH] Muvaffaqiyatsiz login x5',sev:'ERR',src:'auth'},
+  {t:'[FW] Outbound trafik anomaliyasi',sev:'WARN',src:'firewall'},
+  {t:'[SYS] Root login urinishi',sev:'ERR',src:'syslog'},
+  {t:'[WEB] Directory traversal urinish',sev:'WARN',src:'apache'},
+  {t:'[IDS] XSS payload aniqlandi',sev:'WARN',src:'ids'},
+  {t:'[FW] ICMP flood aniqlandi',sev:'ERR',src:'firewall'},
+  {t:'[SYS] Oddiy trafik',sev:'INFO',src:'syslog'},
+  {t:'[AUTH] Muvaffaqiyatli login',sev:'INFO',src:'auth'},
+  {t:"[WEB] Normal HTTP so'rov",sev:'INFO',src:'apache'},
+  {t:"[FW] DNS so'rov qayta yo'naltirish",sev:'WARN',src:'firewall'},
+  {t:'[SYS] Xizmat qayta ishga tushdi',sev:'WARN',src:'syslog'},
+];
+const ATTACKER_IPS=['185.234.218.44','91.108.4.182','45.227.253.111','103.21.244.0','94.102.49.190'];
+const INTERNAL_IPS=['192.168.1.10','192.168.1.25','192.168.1.42','192.168.1.7','10.0.0.5','10.0.0.12'];
+const ALL_IPS=[...ATTACKER_IPS,...INTERNAL_IPS];
+const SEV_COLOR={CRIT:'var(--danger)',ERR:'var(--accent2)',WARN:'var(--warn)',INFO:'var(--text2)'};
+const SEV_DOT={CRIT:'sev-critical',ERR:'sev-high',WARN:'sev-medium',INFO:'sev-info'};
+
+let stats={events:12847,crits:47,blocked:23,anomalies:12,hosts:38};
+
+/* ── counter animation ── */
+function animateCounter(id,target){
+  let cur=0;const el=document.getElementById(id);if(!el)return;
+  const step=Math.ceil(target/40);
+  const t=setInterval(()=>{cur=Math.min(cur+step,target);el.textContent=cur.toLocaleString();if(cur>=target)clearInterval(t);},30);
+}
+
+/* ── sidebar responsive ── */
+function toggleSidebar(){
+  document.getElementById('sidebar').classList.toggle('open');
+  document.getElementById('overlay').classList.toggle('show');
+}
+function closeSidebar(){
+  document.getElementById('sidebar').classList.remove('open');
+  document.getElementById('overlay').classList.remove('show');
+}
+
+/* ═══ LOGS ═══ */
+const allLogs=[];
+for(let i=0;i<200;i++){
+  const ev=randEl(EVENT_TYPES);
+  const d=new Date(Date.now()-randInt(0,86400000));
+  allLogs.push({time:d.toISOString().replace('T',' ').slice(0,19),sev:ev.sev,src:ev.src,ip:randEl(ALL_IPS),msg:ev.t,port:randInt(1,65535),proto:randEl(['TCP','UDP','ICMP'])});
+}
+allLogs.sort((a,b)=>b.time.localeCompare(a.time));
+
+function renderLiveLogs(){
+  const c=document.getElementById('live-log-container');if(!c)return;
+  c.innerHTML=allLogs.slice(0,30).map(l=>`
+    <div class="log-line">
+      <span style="color:var(--text2);min-width:70px;">${l.time.slice(11)}</span>
+      <span style="color:${SEV_COLOR[l.sev]};min-width:38px;font-weight:700;">${l.sev}</span>
+      <span style="color:var(--accent2);min-width:58px;">${l.src}</span>
+      <span style="color:var(--text2);min-width:106px;">${l.ip}</span>
+      <span style="color:var(--text);">${l.msg}</span>
+    </div>`).join('');
+}
+
+function filterLogs(){
+  const search=(document.getElementById('log-search')?.value||'').toLowerCase();
+  const srcF=document.getElementById('log-source')?.value||'all';
+  const levF=document.getElementById('log-level')?.value||'all';
+  const filtered=allLogs.filter(l=>{
+    const ms=!search||l.msg.toLowerCase().includes(search)||l.ip.includes(search);
+    return ms&&(srcF==='all'||l.src===srcF)&&(levF==='all'||l.sev===levF);
+  });
+  const c=document.getElementById('log-table');if(!c)return;
+  c.innerHTML=filtered.map(l=>`
+    <div class="log-line">
+      <span style="color:var(--text2);min-width:140px;">${l.time}</span>
+      <div class="sev-dot ${SEV_DOT[l.sev]}" style="margin-top:2px;flex-shrink:0;"></div>
+      <span style="color:${SEV_COLOR[l.sev]};min-width:38px;">${l.sev}</span>
+      <span style="color:var(--accent2);min-width:64px;">${l.src}</span>
+      <span style="color:var(--text2);min-width:112px;">${l.ip}:${l.port}</span>
+      <span style="color:var(--text);">${l.msg}</span>
+    </div>`).join('');
+  const ct=document.getElementById('log-count-text');
+  if(ct)ct.textContent=`${filtered.length} ta log topildi (jami: ${allLogs.length})`;
+}
+
+/* ═══ ALERTS ═══ */
+const ALERT_DATA=[
+  {sev:'critical',time:'14:23:11',rule:'SSH Brute Force (>50 urinish)',src:'185.234.218.44',dst:'192.168.1.10:22',status:'open'},
+  {sev:'critical',time:'14:18:55',rule:'SQL Injection Pattern',src:'91.108.4.182',dst:'192.168.1.42:80',status:'open'},
+  {sev:'critical',time:'14:09:30',rule:'Port Scan (SYN flood)',src:'45.227.253.111',dst:'192.168.1.0/24',status:'investigating'},
+  {sev:'high',time:'13:55:02',rule:'Outbound DGA Domain Query',src:'192.168.1.25',dst:'45.33.32.156:53',status:'open'},
+  {sev:'high',time:'13:42:18',rule:'Admin Panel Brute Force',src:'103.21.244.0',dst:'192.168.1.10:8080',status:'closed'},
+  {sev:'high',time:'13:31:07',rule:'Lateral Movement (SMB)',src:'192.168.1.7',dst:'192.168.1.42:445',status:'closed'},
+  {sev:'medium',time:'13:10:44',rule:'Large Outbound Transfer',src:'192.168.1.12',dst:'8.8.4.4:443',status:'open'},
+  {sev:'medium',time:'12:58:22',rule:'FTP Plain-text Login',src:'192.168.1.33',dst:'10.0.0.5:21',status:'closed'},
+  {sev:'medium',time:'12:44:05',rule:'Privilege Escalation',src:'192.168.1.25',dst:'localhost',status:'closed'},
+];
+const ALERT_SEV={
+  critical:{dot:'sev-critical',badge:'badge-danger',label:'KRITIK'},
+  high:{dot:'sev-high',badge:'badge-warn',label:'YUQORI'},
+  medium:{dot:'sev-medium',badge:'badge-info',label:"O'RTA"},
+};
+const STATUS_BADGE={
+  open:'<span class="badge badge-danger">Ochiq</span>',
+  investigating:'<span class="badge badge-warn">Tekshirilmoqda</span>',
+  closed:'<span class="badge badge-muted">Yopilgan</span>',
+};
+
+function renderAlerts(filter='all'){
+  const tbody=document.getElementById('alerts-table-body');if(!tbody)return;
+  const data=filter==='all'?ALERT_DATA:ALERT_DATA.filter(a=>a.sev===filter);
+  tbody.innerHTML=data.map((a,i)=>{const s=ALERT_SEV[a.sev];return`
+    <tr onclick="showAlertDetail(${i})" style="cursor:pointer;">
+      <td><div style="display:flex;align-items:center;gap:5px;"><div class="sev-dot ${s.dot}"></div><span class="badge ${s.badge}">${s.label}</span></div></td>
+      <td class="mono" style="color:var(--text2);font-size:11px;">${a.time}</td>
+      <td style="font-size:12px;">${a.rule}</td>
+      <td class="mono hide-sm" style="color:var(--accent2);font-size:11px;">${a.src}</td>
+      <td class="mono hide-sm" style="color:var(--text2);font-size:11px;">${a.dst}</td>
+      <td>${STATUS_BADGE[a.status]}</td>
+      <td><button onclick="event.stopPropagation();blockIP('${a.src}')" style="background:rgba(255,68,68,.1);border:1px solid rgba(255,68,68,.3);color:var(--danger);border-radius:4px;padding:4px 8px;font-size:10px;cursor:pointer;font-family:'JetBrains Mono',monospace;">Block</button></td>
+    </tr>`;}).join('');
+}
+
+function filterAlerts(f){
+  ['all','critical','high','medium'].forEach(x=>{
+    const el=document.getElementById('filter-'+x);
+    if(el)el.classList.toggle('active',x===f);
+  });
+  renderAlerts(f);
+}
+
+function showAlertDetail(i){
+  const a=ALERT_DATA[i];
+  document.getElementById('modal-title').textContent=a.rule;
+  document.getElementById('modal-body').innerHTML=`
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;">
+      <div style="background:var(--surface2);padding:11px;border-radius:6px;border:1px solid var(--border);"><div style="font-size:10px;color:var(--text2);margin-bottom:3px;">Manba IP</div><div class="mono" style="color:var(--danger);">${a.src}</div></div>
+      <div style="background:var(--surface2);padding:11px;border-radius:6px;border:1px solid var(--border);"><div style="font-size:10px;color:var(--text2);margin-bottom:3px;">Maqsad</div><div class="mono" style="color:var(--accent);">${a.dst}</div></div>
+      <div style="background:var(--surface2);padding:11px;border-radius:6px;border:1px solid var(--border);"><div style="font-size:10px;color:var(--text2);margin-bottom:3px;">Vaqt</div><div class="mono">Bugun ${a.time}</div></div>
+      <div style="background:var(--surface2);padding:11px;border-radius:6px;border:1px solid var(--border);"><div style="font-size:10px;color:var(--text2);margin-bottom:3px;">Status</div><div>${STATUS_BADGE[a.status]}</div></div>
+    </div>
+    <div style="background:rgba(0,0,0,.3);border-radius:6px;padding:12px;font-family:'JetBrains Mono',monospace;font-size:11px;border:1px solid var(--border);margin-bottom:14px;">
+      <div style="color:var(--text2);margin-bottom:6px;"># Xom log snippet</div>
+      <div style="color:var(--success);">2025-01-15 ${a.time} kernel: [UFW BLOCK] SRC=${a.src} DST=${a.dst.split(':')[0]}</div>
+      <div style="color:var(--text2);margin-top:3px;">DPT=${a.dst.split(':')[1]||'N/A'} PROTO=TCP TTL=52 WINDOW=1024 SYN</div>
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;">
+      <button onclick="blockIP('${a.src}');closeModal()" style="flex:1;min-width:120px;background:rgba(255,68,68,.15);border:1px solid var(--danger);color:var(--danger);border-radius:6px;padding:10px;cursor:pointer;font-family:'Syne',sans-serif;font-weight:700;">🚫 IP ni Bloklash</button>
+      <button onclick="closeModal()" style="flex:1;min-width:120px;background:var(--surface2);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:10px;cursor:pointer;font-family:'Syne',sans-serif;">Yopish</button>
+    </div>`;
+  document.getElementById('alert-modal').style.display='flex';
+}
+function closeModal(){document.getElementById('alert-modal').style.display='none';}
+
+function blockIP(ip){
+  stats.blocked++;
+  const el=document.getElementById('blocked-ip');if(el)el.textContent=stats.blocked;
+  const n=document.createElement('div');
+  n.style.cssText='position:fixed;bottom:20px;right:20px;background:#ff4444;color:white;padding:10px 18px;border-radius:8px;font-family:JetBrains Mono,monospace;font-size:12px;z-index:9999;';
+  n.textContent=`⛔ ${ip} bloklandi`;document.body.appendChild(n);setTimeout(()=>n.remove(),2500);
+}
+
+/* ═══ CHARTS ═══ */
+let chartsInit=false;
+function initCharts(){
+  if(chartsInit)return;chartsInit=true;
+  const hours=Array.from({length:24},(_,i)=>`${String(i).padStart(2,'0')}:00`);
+  const tCtx=document.getElementById('timeline-chart');
+  if(tCtx)new Chart(tCtx,{type:'bar',data:{labels:hours,datasets:[
+    {label:'Normal',data:hours.map(()=>randInt(80,400)),backgroundColor:'rgba(0,212,255,.5)',borderColor:'#00d4ff',borderWidth:1,borderRadius:2},
+    {label:'Anomal',data:hours.map(()=>Math.random()<.25?randInt(400,900):0),backgroundColor:'rgba(255,68,68,.7)',borderColor:'#ff4444',borderWidth:1,borderRadius:2}
+  ]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{backgroundColor:'#111827',borderColor:'#1e2d45',borderWidth:1,titleColor:'#e2e8f0',bodyColor:'#94a3b8'}},scales:{x:{grid:{color:'rgba(30,45,69,.5)'},ticks:{color:'#4a5568',font:{size:9},maxRotation:0,autoSkip:true,maxTicksLimit:12}},y:{grid:{color:'rgba(30,45,69,.5)'},ticks:{color:'#4a5568',font:{size:9}}}}}});
+
+  const sCtx=document.getElementById('severity-chart');
+  if(sCtx)new Chart(sCtx,{type:'doughnut',data:{labels:['Critical','High','Medium','Low'],datasets:[{data:[47,183,412,1204],backgroundColor:['#ff4444','#ff6b35','#ffb020','#00e676'],borderWidth:0,hoverOffset:4}]},options:{responsive:true,maintainAspectRatio:false,cutout:'70%',plugins:{legend:{display:false}}}});
+
+  const days=['Dush','Sesh','Chor','Pay','Juma','Shan','Yak'];
+  const wCtx=document.getElementById('weekly-chart');
+  if(wCtx)new Chart(wCtx,{type:'line',data:{labels:days,datasets:[
+    {label:'Events',data:days.map(()=>randInt(2000,8000)),borderColor:'#00d4ff',backgroundColor:'rgba(0,212,255,.1)',tension:.4,fill:true,pointRadius:3,pointBackgroundColor:'#00d4ff'},
+    {label:'Alertlar',data:days.map(()=>randInt(20,200)),borderColor:'#ff4444',backgroundColor:'rgba(255,68,68,.05)',tension:.4,fill:false,pointRadius:3,pointBackgroundColor:'#ff4444'}
+  ]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{grid:{color:'rgba(30,45,69,.5)'},ticks:{color:'#4a5568',font:{size:10}}},y:{grid:{color:'rgba(30,45,69,.5)'},ticks:{color:'#4a5568',font:{size:10}}}}}});
+
+  const aCtx=document.getElementById('attack-chart');
+  if(aCtx)new Chart(aCtx,{type:'bar',data:{labels:['Brute Force','Port Scan','Web App','Malware','DoS/DDoS','Insider'],datasets:[{data:[340,218,165,89,56,23],backgroundColor:['#ff4444','#ff6b35','#ffb020','#00d4ff','#a855f7','#00e676'],borderRadius:4,borderSkipped:false}]},options:{responsive:true,maintainAspectRatio:false,indexAxis:'y',plugins:{legend:{display:false}},scales:{x:{grid:{color:'rgba(30,45,69,.3)'},ticks:{color:'#4a5568',font:{size:10}}},y:{grid:{display:false},ticks:{color:'#94a3b8',font:{size:10}}}}}});
+}
+
+function renderTopAttackers(){
+  const c=document.getElementById('top-attackers');if(!c)return;
+  const list=ATTACKER_IPS.map(ip=>({ip,count:randInt(50,500),country:['RU','CN','US','NL','UA'][randInt(0,4)]}));
+  list.sort((a,b)=>b.count-a.count);
+  c.innerHTML=list.map(a=>{const pct=Math.round(a.count/500*100);return`
+    <div>
+      <div style="display:flex;justify-content:space-between;margin-bottom:3px;">
+        <span class="mono" style="color:var(--danger);font-size:11px;">${a.ip}</span>
+        <span style="font-size:10px;color:var(--text2);">${a.country} · ${a.count}</span>
+      </div>
+      <div style="background:var(--border);border-radius:2px;height:3px;"><div style="width:${pct}%;height:100%;background:var(--danger);border-radius:2px;"></div></div>
+    </div>`;}).join('');
+}
+
+/* ═══ NETWORK MAP ═══ */
+function initNetworkMap(){
+  const map=document.getElementById('net-map');if(!map)return;
+  const canvas=document.getElementById('net-canvas');
+  const rect=map.getBoundingClientRect();
+  const W=Math.max(rect.width,300),H=380;
+  canvas.width=W;canvas.height=H;
+  const ctx=canvas.getContext('2d');
+  const nodes=[
+    {id:'fw',label:'Firewall',x:.5,y:.08,color:'#ffb020',size:28},
+    {id:'sw1',label:'Core SW',x:.5,y:.35,color:'#00d4ff',size:22},
+    {id:'web',label:'Web Srv',x:.25,y:.6,color:'#00d4ff',size:20},
+    {id:'db',label:'DB Srv',x:.75,y:.6,color:'#00d4ff',size:20},
+    {id:'ws1',label:'WS-1',x:.15,y:.85,color:'#00e676',size:16},
+    {id:'ws2',label:'WS-2',x:.35,y:.85,color:'#00e676',size:16},
+    {id:'ws3',label:'WS-3',x:.6,y:.85,color:'#00e676',size:16},
+    {id:'ws4',label:'WS-4',x:.85,y:.85,color:'#00e676',size:16},
+    {id:'att1',label:'⚠ ATK',x:.05,y:.15,color:'#ff4444',size:18},
+    {id:'att2',label:'⚠ ATK',x:.92,y:.25,color:'#ff4444',size:18},
+  ];
+  const edges=[
+    {from:'att1',to:'fw',color:'rgba(255,68,68,.6)',dash:[5,3]},
+    {from:'att2',to:'fw',color:'rgba(255,68,68,.4)',dash:[5,3]},
+    {from:'fw',to:'sw1',color:'rgba(0,212,255,.5)',dash:[]},
+    {from:'sw1',to:'web',color:'rgba(0,212,255,.4)',dash:[]},
+    {from:'sw1',to:'db',color:'rgba(0,212,255,.4)',dash:[]},
+    {from:'sw1',to:'ws1',color:'rgba(0,230,118,.3)',dash:[]},
+    {from:'sw1',to:'ws2',color:'rgba(0,230,118,.3)',dash:[]},
+    {from:'sw1',to:'ws3',color:'rgba(0,230,118,.3)',dash:[]},
+    {from:'sw1',to:'ws4',color:'rgba(0,230,118,.3)',dash:[]},
+  ];
+  edges.forEach(e=>{
+    const f=nodes.find(n=>n.id===e.from),t=nodes.find(n=>n.id===e.to);
+    ctx.beginPath();ctx.setLineDash(e.dash);ctx.moveTo(f.x*W,f.y*H);ctx.lineTo(t.x*W,t.y*H);
+    ctx.strokeStyle=e.color;ctx.lineWidth=1.5;ctx.stroke();ctx.setLineDash([]);
+  });
+  nodes.forEach(n=>{
+    const x=n.x*W,y=n.y*H;
+    ctx.beginPath();ctx.arc(x,y,n.size/2,0,Math.PI*2);ctx.fillStyle=n.color+'33';ctx.fill();
+    ctx.beginPath();ctx.arc(x,y,n.size/2,0,Math.PI*2);ctx.strokeStyle=n.color;ctx.lineWidth=2;ctx.stroke();
+    ctx.fillStyle=n.color;ctx.font='bold 9px JetBrains Mono,monospace';ctx.textAlign='center';
+    ctx.fillText(n.label,x,y+n.size/2+12);
+  });
+  const cl=document.getElementById('net-connections');if(!cl)return;
+  const conns=[
+    {src:'185.234.218.44:4392',dst:'192.168.1.1:22',proto:'TCP',state:'BLOCKED',color:'var(--danger)'},
+    {src:'192.168.1.10:53421',dst:'8.8.8.8:53',proto:'UDP',state:'ALLOW',color:'var(--success)'},
+    {src:'91.108.4.182:12001',dst:'192.168.1.42:80',proto:'TCP',state:'BLOCKED',color:'var(--danger)'},
+    {src:'192.168.1.25:45123',dst:'10.0.0.5:443',proto:'TCP',state:'ALLOW',color:'var(--success)'},
+    {src:'45.227.253.111:9000',dst:'192.168.1.0:*',proto:'TCP',state:'SCAN',color:'var(--warn)'},
+  ];
+  cl.innerHTML=conns.map(c=>`
+    <div style="background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:9px;">
+      <div style="display:flex;justify-content:space-between;margin-bottom:3px;"><span class="mono" style="font-size:10px;color:var(--text2);">${c.proto}</span><span class="mono" style="font-size:10px;font-weight:700;color:${c.color};">${c.state}</span></div>
+      <div class="mono" style="font-size:10px;color:var(--accent2);">${c.src}</div>
+      <div class="mono" style="font-size:10px;color:var(--text2);">→ ${c.dst}</div>
+    </div>`).join('');
+}
+
+/* ═══ RULES ═══ */
+const RULES=[
+  {name:'SSH Brute Force Detection',desc:"5 daqiqada 10+ muvaffaqiyatsiz SSH urinishi",enabled:true,severity:'critical',hits:47},
+  {name:'Port Scan Detection',desc:'30 soniyada 20+ portga SYN paketi',enabled:true,severity:'high',hits:12},
+  {name:'SQL Injection Pattern',desc:"HTTP so'rovda SQL kalit so'zlar",enabled:true,severity:'critical',hits:8},
+  {name:'Lateral Movement (SMB)',desc:'Ichki tarmoqda SMB port skaneri',enabled:true,severity:'high',hits:3},
+  {name:'Data Exfiltration Alert',desc:'5 daqiqada 100MB+ tashqariga transfer',enabled:false,severity:'critical',hits:0},
+  {name:'DNS Tunneling',desc:'Juda uzun DNS query yoki yuqori hajm',enabled:true,severity:'medium',hits:5},
+  {name:'Privilege Escalation',desc:'sudo/su muvaffaqiyatsiz + root urinish',enabled:true,severity:'high',hits:2},
+  {name:'Web Directory Traversal',desc:'../../../ pattern HTTP requestda',enabled:true,severity:'medium',hits:15},
+];
+function renderRules(){
+  const c=document.getElementById('rules-list');if(!c)return;
+  const SEV_B={critical:'badge-danger',high:'badge-warn',medium:'badge-info'};
+  c.innerHTML=RULES.map((r,i)=>`
+    <div class="rule-row">
+      <div style="flex:1;min-width:0;">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px;flex-wrap:wrap;">
+          <span style="font-size:13px;font-weight:600;">${r.name}</span>
+          <span class="badge ${SEV_B[r.severity]}">${r.severity}</span>
+          <span class="mono" style="font-size:10px;color:var(--text2);">${r.hits} hit</span>
+        </div>
+        <div style="font-size:11px;color:var(--text2);font-family:'JetBrains Mono',monospace;">${r.desc}</div>
+      </div>
+      <label class="toggle-wrap" style="margin-left:14px;"><input type="checkbox" ${r.enabled?'checked':''} onchange="toggleRule(${i},this.checked)"><div class="toggle-track"></div></label>
+    </div>`).join('');
+}
+function toggleRule(i,val){
+  RULES[i].enabled=val;
+  const n=document.createElement('div');
+  n.style.cssText='position:fixed;bottom:20px;right:20px;background:var(--surface);border:1px solid var(--border);color:var(--text);padding:10px 16px;border-radius:8px;font-family:JetBrains Mono,monospace;font-size:12px;z-index:9999;';
+  n.textContent=`Qoida ${val?"yoqildi ✓":"o'chirildi ✗"}: ${RULES[i].name}`;
+  document.body.appendChild(n);setTimeout(()=>n.remove(),2000);
+}
+function addRule(){
+  const name=prompt("Yangi qoida nomi:");
+  if(name){RULES.push({name,desc:"Foydalanuvchi qo'shgan qoida",enabled:true,severity:'medium',hits:0});renderRules();}
+}
+
+/* ═══ NAVIGATION ═══ */
+const PAGE_TITLES={dashboard:'Dashboard',alerts:'Alertlar',logs:'Log Tahlil',network:'Tarmoq Xaritasi',rules:'Korrelyatsiya Qoidalari',reports:'Tahlil & Hisobot',settings:'Sozlamalar'};
+function showPage(name){
+  document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));
+  const pg=document.getElementById('page-'+name);if(pg)pg.classList.add('active');
+  document.querySelectorAll('.nav-item').forEach(n=>{if(n.getAttribute('onclick')===`showPage('${name}')`)n.classList.add('active');});
+  document.getElementById('page-title').textContent=PAGE_TITLES[name]||name;
+  closeSidebar();
+  if(name==='logs')filterLogs();
+  if(name==='alerts')renderAlerts();
+  if(name==='network')setTimeout(initNetworkMap,60);
+  if(name==='rules')renderRules();
+  if(name==='reports')setTimeout(initCharts,100);
+}
+
+/* ═══ REAL-TIME SIMULATION ═══ */
+setInterval(()=>{
+  stats.events+=randInt(1,8);
+  const el=document.getElementById('total-events');
+  if(el)el.textContent=stats.events.toLocaleString();
+  const ev=randEl(EVENT_TYPES);
+  allLogs.unshift({time:tsStr(),sev:ev.sev,src:ev.src,ip:randEl(ALL_IPS),msg:ev.t,port:randInt(1,65535),proto:randEl(['TCP','UDP','ICMP'])});
+  if(allLogs.length>500)allLogs.pop();
+  if(document.getElementById('page-dashboard').classList.contains('active'))renderLiveLogs();
+},2000);
+
+setInterval(()=>{
+  const d=new Date();
+  const el=document.getElementById('current-time');if(el)el.textContent=d.toTimeString().slice(0,8);
+  const ut=document.getElementById('uptime-text');
+  if(ut){const s=Math.floor(Date.now()/1000);ut.textContent=`Uptime: ${Math.floor(s/86400)%100}d ${Math.floor(s/3600)%24}h ${Math.floor(s/60)%60}m`;}
+},1000);
+
+/* ═══ INIT ═══ */
+window.addEventListener('load',()=>{
+  animateCounter('total-events',stats.events);
+  animateCounter('crit-alerts',stats.crits);
+  animateCounter('blocked-ip',stats.blocked);
+  animateCounter('anomaly-count',stats.anomalies);
+  animateCounter('active-hosts',stats.hosts);
+  renderLiveLogs();
+  renderTopAttackers();
+  setTimeout(initCharts,200);
+  renderAlerts();
+  renderRules();
+});
+</script>
+</body>
+</html>
